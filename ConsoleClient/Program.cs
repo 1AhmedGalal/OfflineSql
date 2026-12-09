@@ -15,5 +15,5 @@ select * from [user]
 using OfflineSql.AdoNet;
 
 string connectionString = "Server=DESKTOP-40BVR0R\\SQLEXPRESS;Database=OfflineSqlDb;Integrated Security=True;TrustServerCertificate=True;";
-OfflineSql.AdoNet.OfflineSql offlineSql = new OfflineSql.AdoNet.OfflineSql(connectionString);
+OfflineSql.AdoNet.OfflineSql offlineSql = new OfflineSql.AdoNet.OfflineSql(connectionString, OfflineSql.AdoNet.ConflictResolution.ResolutionStrategyType.LWW);
 

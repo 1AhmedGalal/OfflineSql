@@ -1,33 +1,56 @@
 ﻿using Microsoft.Data.SqlClient;
+using OfflineSql.AdoNet.ConflictResolution;
 using OfflineSql.AdoNet.SqlResult;
+using System.Collections.Concurrent;
 using System.Data.Common;
 
 namespace OfflineSql.AdoNet
 {
     public class OfflineSql : IDisposable
     {
-        private string _connectionString;
         private SqlConnection _sqlConnection;
-
-        public OfflineSql(string connectionString)
+        private ResolutionStrategyType _conflictResolutionStrategyType;
+        private ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> _conflicts;
+        
+        public OfflineSql(string connectionString, ResolutionStrategyType conflictResolutionStrategyType)
         {
-            _connectionString = connectionString;
-            _sqlConnection = new SqlConnection(_connectionString);
+            _sqlConnection = new SqlConnection(connectionString);
             TableStructureCheck();
+
+            _conflictResolutionStrategyType = conflictResolutionStrategyType;
+            _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
         }
 
         public Result SafeInsert(string tableName, Dictionary<string, object> data)
         {
+            //1) Try to insert the data into table
+
+            //2) If insertion fails due to a conflict, add this query to the conflict bag but turn the query into an update query 
+            
             return new Result();
         }
 
-        public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause)
+        public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause, Guid CurrentRowGuid)
         {
+            //1) Run a select query with the whereClause and select the OfflineSqlRowGuid, OfflineSqlRowVersion
+
+            //2) If the select query returns no rows, then make a Guid and add this to the conflict bag but as an insert statement [this is a conflict with a delete operation]
+
+            //3) Else exec. the query of the update with the whereClause and add to condition that OfflineSqlRowVersion = CurrentRowVersion
+
+            //4) If step 3 fails due to a conflict then add the update statement to the conflict bag
+
             return new Result();
         }
 
         public Result SafeDelete(string tableName, string whereClause)
         {
+            //1) Run a select query with the whereClause and select the OfflineSqlRowGuid, OfflineSqlRowVersion
+
+            //2) If the select query returns no rows, then return success but with an indicator that this was already done
+
+            //3) Else return success
+            
             return new Result();
         }
 

@@ -1,20 +1,27 @@
-﻿namespace OfflineSql.AdoNet.SqlResult
+﻿using OfflineSql.AdoNet.ConflictResolution;
+
+namespace OfflineSql.AdoNet.SqlResult
 {
     public class Result
     {
-        public bool Success { get; set; }
+        public ResultType ResultType { get; set; }
+
         public string? ErrorMessage { get; set; }
+
+        public Conflict? Conflict { get; set; }
 
         public Result()
         {
-            Success = true;
+            ResultType = ResultType.Success;
             ErrorMessage = null;
+            Conflict = null;
         }
 
-        public Result(bool success, string? errorMessage, object? result)
+        public Result(ResultType resultType, string? errorMessage, Conflict conflict)
         {
-            Success = success;
+            ResultType = resultType;
             ErrorMessage = errorMessage;
+            Conflict = conflict;
         }
     }
 }
