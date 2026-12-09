@@ -23,11 +23,80 @@ namespace OfflineSql.AdoNet
 
         public Result SafeInsert(string tableName, Dictionary<string, object> data)
         {
-            //1) Try to insert the data into table
+            if (data == null || data.Count == 0)
+            {
+                return new Result(ResultType.Failed, "Insert data cannot be empty.", null);
+            }
 
-            //2) If insertion fails due to a conflict, add this query to the conflict bag but turn the query into an update query 
-            
-            return new Result();
+            string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
+            var columns = data.Keys.Select(SqlQueryHelper.SanitizeIdentifier).ToList();
+            var parameterNames = data.Keys.Select((_, i) => $"@p{i}").ToList();
+
+            string insertSql = $"INSERT INTO {safeTable} ({string.Join(", ", columns)}) VALUES ({string.Join(", ", parameterNames)});";
+
+            try
+            {
+                //1) Try to insert the data into table
+                OpenConnection();
+                using var command = new SqlCommand(insertSql, _sqlConnection);
+                SqlQueryHelper.AddParameters(command, data.Values.ToList());
+                command.ExecuteNonQuery();
+                CloseConnection();
+
+                return new Result();
+            }
+            catch (SqlException ex) when (ex.Number == 2627 || ex.Number == 2601)
+            {
+                //2) If insertion fails due to a conflict, add this query to the conflict bag but turn the query into an update query
+                try
+                {
+                    OpenConnection();
+
+                    List<string> keyColumns = GetPrimaryOrUniqueKeyColumns(safeTable);
+                    string lookupWhere = SqlQueryHelper.BuildKeyColumnWhere(keyColumns, data);
+                    string selectSql = $"SELECT TOP (1) [OfflineSqlRowGuid], [OfflineSqlRowVersion] FROM {safeTable} WHERE {lookupWhere};";
+
+                    Guid rowGuid = Guid.NewGuid();
+                    byte[] currentRowVersion = Array.Empty<byte>();
+
+                    using (var selectCmd = new SqlCommand(selectSql, _sqlConnection))
+                    using (SqlDataReader reader = selectCmd.ExecuteReader())
+                    {
+                        if (reader.Read())
+                        {
+                            if (!reader.IsDBNull(0))
+                                rowGuid = reader.GetGuid(0);
+
+                            if (!reader.IsDBNull(1))
+                                currentRowVersion = (byte[])reader[1];
+                        }
+                    }
+
+                    CloseConnection();
+
+                    string updateQuery = SqlQueryHelper.BuildUpdateQueryWithWhere(
+                        safeTable,
+                        data,
+                        $"[OfflineSqlRowGuid] = {SqlQueryHelper.FormatSqlLiteral(rowGuid)}");
+
+                    var conflict = new Conflict
+                    {
+                        TableName = tableName,
+                        Query = updateQuery,
+                        CurrentRowVersion = currentRowVersion,
+                        ConflictType = ConflictType.InsertDuplicateKey
+                    };
+
+                    EnqueueConflict(rowGuid, conflict);
+
+                    return new Result(ResultType.Conflict, ex.Message, conflict);
+                }
+                catch (Exception lookupEx)
+                {
+                    CloseConnection();
+                    return new Result(ResultType.Failed, lookupEx.Message, null);
+                }
+            }
         }
 
         public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause, Guid CurrentRowGuid)
@@ -129,6 +198,12 @@ namespace OfflineSql.AdoNet
             }
         }
 
+        private void EnqueueConflict(Guid rowGuid, Conflict conflict)
+        {
+            var queue = _conflicts.GetOrAdd(rowGuid, _ => new ConcurrentQueue<Conflict>());
+            queue.Enqueue(conflict);
+        }
+
         private void TableStructureCheck()
         {
             string query = @"DECLARE  @neededCols INT, @tableCount INT, @validTableStructure bit;
@@ -158,6 +233,54 @@ namespace OfflineSql.AdoNet
             });
 
 
+        }
+
+        private List<string> GetPrimaryOrUniqueKeyColumns(string safeTable)
+        {
+            // Unbracket object name for OBJECT_ID lookup while preserving schema if provided
+            string unbracketed = safeTable.Trim('[', ']');
+            string[] parts = unbracketed.Split("].[", StringSplitOptions.RemoveEmptyEntries);
+            string objectTarget = parts.Length == 2
+                ? $"[{parts[0].Trim('[', ']')}].[{parts[1].Trim('[', ']')}]"
+                : $"[dbo].[{parts[0].Trim('[', ']')}]";
+
+            string sql = @"
+                ;WITH RankedIndexes AS (
+                    SELECT
+                        i.index_id,
+                        i.is_primary_key,
+                        DENSE_RANK() OVER (
+                            ORDER BY
+                                CASE WHEN i.is_primary_key = 1 THEN 0 ELSE 1 END,
+                                i.index_id
+                        ) AS priority_rank
+                    FROM sys.indexes i
+                    WHERE i.object_id = OBJECT_ID(@objName)
+                      AND (i.is_primary_key = 1 OR i.is_unique = 1)
+                      AND i.is_disabled = 0
+                )
+                SELECT c.name
+                FROM RankedIndexes r
+                JOIN sys.index_columns ic
+                  ON ic.object_id = OBJECT_ID(@objName) AND ic.index_id = r.index_id
+                JOIN sys.columns c
+                  ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                WHERE r.priority_rank = 1
+                  AND ic.is_included_column = 0
+                ORDER BY ic.key_ordinal;";
+
+            var keyCols = new List<string>();
+            using var cmd = new SqlCommand(sql, _sqlConnection);
+            cmd.Parameters.AddWithValue("@objName", objectTarget);
+
+            using SqlDataReader reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!reader.IsDBNull(0))
+                    keyCols.Add(reader.GetString(0));
+            }
+
+            return keyCols;
         }
 
     }

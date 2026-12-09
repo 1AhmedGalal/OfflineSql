@@ -120,5 +120,29 @@ namespace OfflineSql.AdoNet
             }
             return sb.ToString();
         }
+
+        internal static string BuildKeyColumnWhere(List<string> keyColumns, Dictionary<string, object> data)
+        {
+            var lookupMap = new Dictionary<string, object>(data, StringComparer.OrdinalIgnoreCase);
+            var conditions = new List<string>();
+
+            foreach (string keyCol in keyColumns)
+            {
+                if (!lookupMap.TryGetValue(keyCol, out object? val))
+                    continue;
+
+                string col = SanitizeIdentifier(keyCol);
+                if (val is null or DBNull)
+                {
+                    conditions.Add($"{col} IS NULL");
+                }
+                else
+                {
+                    conditions.Add($"{col} = {FormatSqlLiteral(val)}");
+                }
+            }
+
+            return conditions.Count > 0 ? string.Join(" AND ", conditions) : "1 = 0";
+        }
     }
 }
