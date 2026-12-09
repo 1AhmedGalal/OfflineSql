@@ -118,6 +118,170 @@ namespace OfflineSql.AdoNet
                 return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
         }
+
+        public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause, byte[] currentRowVersion)
+        {
+            if (data == null || data.Count == 0)
+            {
+                return new Result(ResultType.Failed, "Update data cannot be empty.", null, Array.Empty<byte>());
+            }
+
+            string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
+            string normalizedWhere = SqlQueryHelper.NormalizeWhereClause(whereClause);
+
+            try
+            {
+                OpenConnection();
+
+                // 1) Run a SELECT query with the whereClause and select OfflineSqlRowGuid, OfflineSqlRowVersion
+                Guid? existingRowGuid = null;
+                byte[]? existingRowVersion = null;
+
+                string selectSql = $"SELECT TOP (1) [OfflineSqlRowGuid], [OfflineSqlRowVersion] FROM {safeTable} WHERE {normalizedWhere};";
+                using (var selectCmd = new SqlCommand(selectSql, _sqlConnection))
+                using (SqlDataReader reader = selectCmd.ExecuteReader())
+                {
+                    if (reader.Read())
+                    {
+                        if (!reader.IsDBNull(0))
+                            existingRowGuid = reader.GetGuid(0);
+
+                        if (!reader.IsDBNull(1))
+                            existingRowVersion = (byte[])reader[1];
+                    }
+                }
+
+                // 2) If no rows returned, generate a Guid and add an INSERT statement to the conflict bag (conflict with DELETE)
+                if (existingRowGuid is null || existingRowVersion is null)
+                {
+                    CloseConnection();
+
+                    Guid conflictKey = SqlQueryHelper.ExtractRowGuidOrNew(data);
+                    var insertData = new Dictionary<string, object>(data, StringComparer.OrdinalIgnoreCase);
+
+                    string insertQuery = SqlQueryHelper.BuildInsertQueryFromData(safeTable, insertData);
+                    var conflict = new Conflict
+                    {
+                        TableName = tableName,
+                        Query = insertQuery,
+                        CurrentRowVersion = Array.Empty<byte>(),
+                        ConflictType = ConflictType.UpdateRowNotFound
+                    };
+
+                    EnqueueConflict(conflictKey, conflict);
+
+                    return new Result(ResultType.Conflict, "Target row not found for update; recorded as insert conflict.", conflict, Array.Empty<byte>());
+                }
+
+                if (SqlQueryHelper.CompareRowVersion(currentRowVersion, existingRowVersion) < 0)
+                {
+                    CloseConnection();
+
+                    string conflictUpdateQuery = SqlQueryHelper.BuildUpdateQueryWithWhere(
+                        safeTable,
+                        data,
+                        $"{normalizedWhere} AND [OfflineSqlRowVersion] = {SqlQueryHelper.ToHexLiteral(existingRowVersion)}");
+
+                    var conflict = new Conflict
+                    {
+                        TableName = tableName,
+                        Query = conflictUpdateQuery,
+                        CurrentRowVersion = SqlQueryHelper.DeepCopyRowVersion(existingRowVersion),
+                        ConflictType = ConflictType.UpdateRowVersionMismatch
+                    };
+
+                    EnqueueConflict(existingRowGuid.Value, conflict);
+
+                    return new Result(ResultType.Conflict, "Row version in database is newer than currentRowVersion.", conflict, SqlQueryHelper.DeepCopyRowVersion(existingRowVersion));
+                }
+
+                // 3) Execute UPDATE with whereClause and OfflineSqlRowVersion = @rowVersion
+                var setClauses = new List<string>();
+                var parameterEntries = new List<(string ParamName, object Value)>();
+                int idx = 0;
+
+                foreach (var kvp in data)
+                {
+                    if (kvp.Key.Equals("OfflineSqlRowVersion", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string colName = SqlQueryHelper.SanitizeIdentifier(kvp.Key);
+                    string paramName = $"@u{idx++}";
+                    setClauses.Add($"{colName} = {paramName}");
+                    parameterEntries.Add((paramName, kvp.Value ?? DBNull.Value));
+                }
+
+                if (setClauses.Count == 0)
+                {
+                    CloseConnection();
+                    return new Result(ResultType.Failed, "No updatable columns provided.", null, Array.Empty<byte>());
+                }
+
+                string versionParam = "@rowVersion";
+                string updateSql =
+                    $"UPDATE {safeTable} " +
+                    $"SET {string.Join(", ", setClauses)} " +
+                    $"OUTPUT INSERTED.[OfflineSqlRowVersion] " +
+                    $"WHERE {normalizedWhere} AND [OfflineSqlRowVersion] = {versionParam};";
+
+                byte[] updatedRowVersion = Array.Empty<byte>();
+                bool updated = false;
+
+                using (var updateCmd = new SqlCommand(updateSql, _sqlConnection))
+                {
+                    foreach (var (paramName, val) in parameterEntries)
+                    {
+                        updateCmd.Parameters.AddWithValue(paramName, val);
+                    }
+
+                    var rvParam = updateCmd.Parameters.Add(versionParam, SqlDbType.Binary, 8);
+                    rvParam.Value = existingRowVersion;
+
+                    using SqlDataReader updateReader = updateCmd.ExecuteReader();
+                    if (updateReader.Read())
+                    {
+                        updated = true;
+                        if (!updateReader.IsDBNull(0))
+                        {
+                            updatedRowVersion = SqlQueryHelper.DeepCopyRowVersion((byte[])updateReader[0]);
+                        }
+                    }
+                }
+
+                CloseConnection();
+
+                // 4) If step 3 fails due to a version mismatch (no row updated), add the UPDATE statement to the conflict bag
+                if (!updated)
+                {
+                    string conflictUpdateQuery = SqlQueryHelper.BuildUpdateQueryWithWhere(
+                        safeTable,
+                        data,
+                        $"{normalizedWhere} AND [OfflineSqlRowVersion] = {SqlQueryHelper.ToHexLiteral(existingRowVersion)}");
+
+                    Guid conflictKey = existingRowGuid.Value;
+
+                    var conflict = new Conflict
+                    {
+                        TableName = tableName,
+                        Query = conflictUpdateQuery,
+                        CurrentRowVersion = SqlQueryHelper.DeepCopyRowVersion(existingRowVersion),
+                        ConflictType = ConflictType.UpdateRowVersionMismatch
+                    };
+
+                    EnqueueConflict(conflictKey, conflict);
+
+                    return new Result(ResultType.Conflict, "Row version mismatch during update.", conflict, SqlQueryHelper.DeepCopyRowVersion(existingRowVersion));
+                }
+
+                return new Result(ResultType.Success, null, null, updatedRowVersion);
+            }
+            catch (Exception ex)
+            {
+                CloseConnection();
+                return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
+            }
+        }
+
         public Result SafeDelete(string tableName, string whereClause, byte[] currentRowVersion)
         {
             string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
@@ -150,7 +314,7 @@ namespace OfflineSql.AdoNet
                 if (!rowExists)
                 {
                     CloseConnection();
-                    return new Result(ResultType.Success, "Already deleted or row does not exist.", null, null);
+                    return new Result(ResultType.Success, "Already deleted or row does not exist.", null, Array.Empty<byte>());
                 }
 
                 // 3) If currentRowVersion is smaller than the rowVersion in DB then add this as a conflict
@@ -171,7 +335,7 @@ namespace OfflineSql.AdoNet
 
                     EnqueueConflict(conflictKey, conflict);
 
-                    return new Result(ResultType.Conflict, "Row version in database is newer than currentRowVersion.", conflict, null);
+                    return new Result(ResultType.Conflict, "Row version in database is newer than currentRowVersion.", conflict, Array.Empty<byte>());
                 }
 
                 // 4) Delete matching rows and return success
@@ -187,7 +351,7 @@ namespace OfflineSql.AdoNet
             catch (Exception ex)
             {
                 CloseConnection();
-                return new Result(ResultType.Failed, ex.Message, null, null);
+                return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
         }
         public void ExecuteUnsafeNonQuery(string query)
