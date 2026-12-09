@@ -113,7 +113,7 @@ namespace OfflineSql.AdoNet
 
         private void TableStructureCheck()
         {
-            string query = @"DECLARE @neededCols INT, @tableCount INT, @validTableStructure bit;
+            string query = @"DECLARE  @neededCols INT, @tableCount INT, @validTableStructure bit;
 
                             SELECT @neededCols = count (*) 
                             FROM sys.tables t
