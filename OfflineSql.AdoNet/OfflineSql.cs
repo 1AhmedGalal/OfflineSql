@@ -114,13 +114,44 @@ namespace OfflineSql.AdoNet
 
         public Result SafeDelete(string tableName, string whereClause)
         {
-            //1) Run a select query with the whereClause and select the OfflineSqlRowGuid, OfflineSqlRowVersion
+            string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
+            string normalizedWhere = SqlQueryHelper.NormalizeWhereClause(whereClause);
 
-            //2) If the select query returns no rows, then return success but with an indicator that this was already done
+            try
+            {
+                OpenConnection();
 
-            //3) Else return success
-            
-            return new Result();
+                // 1) Run a SELECT query with the whereClause and select OfflineSqlRowGuid, OfflineSqlRowVersion
+                bool rowExists = false;
+                string selectSql = $"SELECT TOP (1) [OfflineSqlRowGuid], [OfflineSqlRowVersion] FROM {safeTable} WHERE {normalizedWhere};";
+                using (var selectCmd = new SqlCommand(selectSql, _sqlConnection))
+                using (SqlDataReader reader = selectCmd.ExecuteReader())
+                {
+                    rowExists = reader.Read();
+                }
+
+                // 2) If no rows returned, return success indicating it was already done
+                if (!rowExists)
+                {
+                    CloseConnection();
+                    return new Result(ResultType.Success, "Already deleted or row does not exist.", null);
+                }
+
+                // 3) Delete matching rows and return success
+                string deleteSql = $"DELETE FROM {safeTable} WHERE {normalizedWhere};";
+                using (var deleteCmd = new SqlCommand(deleteSql, _sqlConnection))
+                {
+                    deleteCmd.ExecuteNonQuery();
+                }
+
+                CloseConnection();
+                return new Result();
+            }
+            catch (Exception ex)
+            {
+                CloseConnection();
+                return new Result(ResultType.Failed, ex.Message, null);
+            }
         }
 
         public void ExecuteUnsafeNonQuery(string query)
