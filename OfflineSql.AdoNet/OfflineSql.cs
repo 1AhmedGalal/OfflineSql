@@ -31,9 +31,52 @@ namespace OfflineSql.AdoNet
             return new Result();
         }
 
-        public Result UnsafeQuery(string query)
+        public void ExecuteUnsafeNonQuery(string query)
         {
-            return new Result();
+            OpenConnection();
+            using (SqlCommand command = new SqlCommand(query, _sqlConnection))
+            {
+                command.ExecuteNonQuery();
+            }
+            CloseConnection();
+        }
+
+        public void ExecuteUnsafeQuery(string query, Action<DbDataReader> handleResult)
+        {
+            OpenConnection();
+            using (SqlCommand command = new SqlCommand(query, _sqlConnection))
+            {
+                using (DbDataReader reader = command.ExecuteReader())
+                {
+                    handleResult(reader);
+                }
+            }
+            CloseConnection();
+        }
+
+        public void ExecuteUnsafeTransaction(List<string> queries)
+        {
+            OpenConnection();
+            using (SqlTransaction transaction = _sqlConnection.BeginTransaction())
+            {
+                try
+                {
+                    foreach (var query in queries)
+                    {
+                        using (SqlCommand command = new SqlCommand(query, _sqlConnection, transaction))
+                        {
+                            command.ExecuteNonQuery();
+                        }
+                    }
+                    transaction.Commit();
+                }
+                catch
+                {
+                    transaction.Rollback();
+                    throw;
+                }
+            }
+            CloseConnection();
         }
 
         public void Dispose()
@@ -63,54 +106,6 @@ namespace OfflineSql.AdoNet
             }
         }
 
-        private void ExecuteNonQuery(string query)
-        {
-            OpenConnection();
-            using (SqlCommand command = new SqlCommand(query, _sqlConnection))
-            {
-                command.ExecuteNonQuery();
-            }
-            CloseConnection();
-        }
-
-        private void ExecuteQuery(string query, Action<DbDataReader> handleResult)
-        {
-            OpenConnection();
-            using (SqlCommand command = new SqlCommand(query, _sqlConnection))
-            {
-                using (DbDataReader reader = command.ExecuteReader())
-                {
-                    handleResult(reader);
-                }
-            }
-            CloseConnection();
-        }
-
-        private void ExecuteTransaction(List<string> queries)
-        {
-            OpenConnection();
-            using (SqlTransaction transaction = _sqlConnection.BeginTransaction())
-            {
-                try
-                {
-                    foreach (var query in queries)
-                    {
-                        using (SqlCommand command = new SqlCommand(query, _sqlConnection, transaction))
-                        {
-                            command.ExecuteNonQuery();
-                        }
-                    }
-                    transaction.Commit();
-                }
-                catch
-                {
-                    transaction.Rollback();
-                    throw;
-                }
-            }
-            CloseConnection();
-        }
-
         private void TableStructureCheck()
         {
             string query = @"DECLARE  @neededCols INT, @tableCount INT, @validTableStructure bit;
@@ -132,7 +127,8 @@ namespace OfflineSql.AdoNet
 
                             select @validTableStructure";
 
-            ExecuteQuery(query, reader =>
+            //it is ok to use the unsafe version as this query doesn't have side effects
+            ExecuteUnsafeQuery(query, reader =>
             {
                 if (!reader.Read() || !reader.GetBoolean(0))
                     throw new Exception("Invalid database table structure [each table has to have (OfflineSqlRowVersion rowversion, OfflineSqlRowGuid UNIQUEIDENTIFIER NOT NULL DEFAULT NEWID())]");
