@@ -1,4 +1,4 @@
-﻿namespace OfflineSql.AdoNet
+﻿namespace OfflineSql.AdoNet.SqlResult
 {
     public class Result
     {
