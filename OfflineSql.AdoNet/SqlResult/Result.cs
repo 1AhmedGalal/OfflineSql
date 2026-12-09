@@ -17,7 +17,7 @@ namespace OfflineSql.AdoNet.SqlResult
             Conflict = null;
         }
 
-        public Result(ResultType resultType, string? errorMessage, Conflict conflict)
+        public Result(ResultType resultType, string? errorMessage, Conflict? conflict)
         {
             ResultType = resultType;
             ErrorMessage = errorMessage;
