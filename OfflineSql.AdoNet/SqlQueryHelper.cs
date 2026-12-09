@@ -144,5 +144,33 @@ namespace OfflineSql.AdoNet
 
             return conditions.Count > 0 ? string.Join(" AND ", conditions) : "1 = 0";
         }
+
+        internal static int CompareRowVersion(byte[]? left, byte[]? right)
+        {
+            if (left is null || left.Length == 0)
+                return (right is null || right.Length == 0) ? 0 : -1;
+            if (right is null || right.Length == 0)
+                return 1;
+
+            int minLen = Math.Min(left.Length, right.Length);
+            for (int i = 0; i < minLen; i++)
+            {
+                int cmp = left[i].CompareTo(right[i]);
+                if (cmp != 0)
+                    return cmp;
+            }
+
+            return left.Length.CompareTo(right.Length);
+        }
+
+        internal static byte[] DeepCopyRowVersion(byte[]? source)
+        {
+            if (source == null || source.Length == 0)
+                return Array.Empty<byte>();
+
+            byte[] copy = new byte[source.Length];
+            Buffer.BlockCopy(source, 0, copy, 0, source.Length);
+            return copy;
+        }
     }
 }

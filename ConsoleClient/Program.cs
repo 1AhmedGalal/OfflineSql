@@ -17,14 +17,16 @@ using OfflineSql.AdoNet;
 string connectionString = "Server=DESKTOP-40BVR0R\\SQLEXPRESS;Database=OfflineSqlDb;Integrated Security=True;TrustServerCertificate=True;";
 OfflineSql.AdoNet.OfflineSql offlineSql = new OfflineSql.AdoNet.OfflineSql(connectionString, OfflineSql.AdoNet.ConflictResolution.ResolutionStrategyType.LWW);
 
-//Dictionary<string, object> keyValues;
-//keyValues = new Dictionary<string, object>
-//{
-//    { "id", 4 },
-//    { "name", "test2" }
-//};
-//offlineSql.SafeInsert("User", keyValues);
+Dictionary<string, object> keyValues;
+keyValues = new Dictionary<string, object>
+{
+    { "id", 97 },
+    { "name", "test97" }
+};
+var res = offlineSql.SafeInsert("User", keyValues);
 //offlineSql.SafeInsert("User", keyValues);
 
-offlineSql.SafeDelete("User", "id = 4");
+offlineSql.SafeDelete("User", "id = 97", res.CurrentRowVersion);
+
+
 

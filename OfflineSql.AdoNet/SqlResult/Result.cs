@@ -10,6 +10,8 @@ namespace OfflineSql.AdoNet.SqlResult
 
         public Conflict? Conflict { get; set; }
 
+        public byte[] CurrentRowVersion { get; set; } = null!;
+
         public Result()
         {
             ResultType = ResultType.Success;
@@ -17,11 +19,12 @@ namespace OfflineSql.AdoNet.SqlResult
             Conflict = null;
         }
 
-        public Result(ResultType resultType, string? errorMessage, Conflict? conflict)
+        public Result(ResultType resultType, string? errorMessage, Conflict? conflict, byte[] currentRowVersion)
         {
             ResultType = resultType;
             ErrorMessage = errorMessage;
             Conflict = conflict;
+            CurrentRowVersion = currentRowVersion;
         }
     }
 }
