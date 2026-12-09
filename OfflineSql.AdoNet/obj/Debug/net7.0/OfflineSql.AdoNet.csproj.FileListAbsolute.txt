@@ -1,0 +1,12 @@
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\bin\Debug\net7.0\OfflineSql.AdoNet.deps.json
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\bin\Debug\net7.0\OfflineSql.AdoNet.dll
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\bin\Debug\net7.0\OfflineSql.AdoNet.pdb
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.csproj.AssemblyReference.cache
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.AssemblyInfoInputs.cache
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.AssemblyInfo.cs
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.csproj.CoreCompileInputs.cache
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.dll
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\refint\OfflineSql.AdoNet.dll
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\OfflineSql.AdoNet.pdb
+C:\Users\Dell\Desktop\OfflineSql\OfflineSql.AdoNet\obj\Debug\net7.0\ref\OfflineSql.AdoNet.dll
