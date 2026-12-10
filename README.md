@@ -33,6 +33,8 @@ A client may attempt to update a record that was deleted by another
 client while they were offline. OfflineSql detects this conflict and
 handles it through the configured resolution strategy.
 
+**Example:**
+![Multiple Inserts](Multiple%20Inserts%20Conflict%20Drawing.jpeg)
 ------------------------------------------------------------------------
 
 ## Conflict Resolution
