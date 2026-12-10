@@ -36,8 +36,6 @@ namespace OfflineSql.AdoNet.SqlExecuter
 
             if (resolutionStrategyType == ResolutionStrategyType.LWW)
                 _resolutionStrategy = new LWWResolutionStrategy();
-            else if (resolutionStrategyType == ResolutionStrategyType.UserPrompting)
-                _resolutionStrategy = new UserPromptingResolutionStrategy();
             else
                 _resolutionStrategy = customResolutionStrategy;
 
@@ -404,7 +402,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
         {
             if(!_canExecuteSafeCommand)
             {
-                return new Result(ResultType.Failed, "Cannot resolve conflicts while another procedure call is resolving conflicts", null, null);
+                return new Result(ResultType.Failed, "Cannot resolve conflicts while another procedure call is resolving conflicts", null, null!);
             }
 
             return _resolutionStrategy.Resolve(ref _conflicts, ref _canExecuteSafeCommand, _connectionString);
