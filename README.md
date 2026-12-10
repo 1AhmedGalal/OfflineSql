@@ -134,9 +134,7 @@ if (offlineSql.ConflictsExist)
 }
 ```
 
-By default, OfflineSql uses **Last-Writer-Wins (LWW)**. You can also
-implement custom conflict resolution strategies to handle
-application-specific requirements.
+By default, OfflineSql uses **Last-Writer-Wins (LWW)** as its conflict resolution strategy. You can customize conflict resolution by passing an `Action<>` to the constructor, allowing you to implement application-specific resolution logic.
 
 ------------------------------------------------------------------------
 
