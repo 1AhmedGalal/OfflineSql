@@ -4,6 +4,6 @@
     {
         LWW = 0,
         Custom = 1,
-        UserPrompt = 2,
+        UserPrompting = 2,
     }
 }

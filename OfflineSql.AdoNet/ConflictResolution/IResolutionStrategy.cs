@@ -1,6 +1,6 @@
 ﻿namespace OfflineSql.AdoNet.ConflictResolution
 {
-    public interface IResolutionStrategy
+    internal interface IResolutionStrategy
     {
         public void Resolve();
     }

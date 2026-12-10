@@ -2,15 +2,15 @@
 
 namespace OfflineSql.AdoNet.Entities
 {
-    public class Result
+    public record Result
     {
-        public ResultType ResultType { get; set; }
+        public ResultType ResultType { get; init; }
 
-        public string? ErrorMessage { get; set; }
+        public string? ErrorMessage { get; init; }
 
-        public Conflict? Conflict { get; set; }
+        public Conflict? Conflict { get; init; }
 
-        public byte[] CurrentRowVersion { get; set; } = null!;
+        public byte[] CurrentRowVersion { get; init; } = null!;
 
         public Result()
         {
