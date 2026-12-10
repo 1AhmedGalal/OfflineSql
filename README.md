@@ -164,14 +164,3 @@ operations, OfflineSql exposes the following methods:
 > tracking and conflict detection mechanisms. Changes made through these
 > methods may not be tracked or synchronized correctly. Use them
 > carefully.
-
-------------------------------------------------------------------------
-
-## Important Notes
-
--   Replace `<YOUR_CONNECTION_STRING>` with the connection string for
-    your SQL Server database.
--   The examples above assume that `SafeInsert` returns a result
-    containing `CurrentRowVersion`.
--   Ensure that the tables you want OfflineSql to manage contain both
-    required columns.
