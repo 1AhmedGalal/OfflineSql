@@ -14,7 +14,7 @@ select * from [user]
 using OfflineSql.AdoNet.Types;
 
 string connectionString = "Server=DESKTOP-40BVR0R\\SQLEXPRESS;Database=OfflineSqlDb;Integrated Security=True;TrustServerCertificate=True;";
-OfflineSql.AdoNet.SqlExecuter.OfflineSql offlineSql = new OfflineSql.AdoNet.SqlExecuter.OfflineSql(connectionString, ResolutionStrategyType.LWW);
+OfflineSql.AdoNet.SqlExecuter.OfflineSql offlineSql = new OfflineSql.AdoNet.SqlExecuter.OfflineSql(connectionString);
 
 Dictionary<string, object> keyValues;
 keyValues = new Dictionary<string, object>

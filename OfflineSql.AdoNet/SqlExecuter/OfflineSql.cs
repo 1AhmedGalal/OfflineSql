@@ -1,4 +1,5 @@
 ﻿using Microsoft.Data.SqlClient;
+using OfflineSql.AdoNet.ConflictResolution;
 using OfflineSql.AdoNet.Entities;
 using OfflineSql.AdoNet.SqlResult;
 using OfflineSql.AdoNet.Types;
@@ -8,17 +9,38 @@ using System.Data.Common;
 
 namespace OfflineSql.AdoNet.SqlExecuter
 {
-    public class OfflineSql : IDisposable
+    public sealed class OfflineSql : IDisposable
     {
-        private ResolutionStrategyType _conflictResolutionStrategyType;
         private string _connectionString;
         private ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> _conflicts;
+        private ResolutionStrategyType _resolutionStrategyType;
+        private CustomResolutionStrategy? _customResolutionStrategy;
 
-        public OfflineSql(string connectionString, ResolutionStrategyType conflictResolutionStrategyType)
+        public ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> Conflicts { get => _conflicts; }
+        
+        public OfflineSql(string connectionString)
         {
             TableStructureCheck();
+            _resolutionStrategyType = ResolutionStrategyType.LWW;
             _connectionString = connectionString;
-            _conflictResolutionStrategyType = conflictResolutionStrategyType;
+            _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
+            _customResolutionStrategy = null;
+        }
+
+        public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType)
+        {
+            TableStructureCheck();
+            _resolutionStrategyType = resolutionStrategyType;
+            _connectionString = connectionString;
+            _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
+            _customResolutionStrategy = null;
+        }
+
+        public OfflineSql(string connectionString, CustomResolutionStrategy customResolutionStrategy)
+        {
+            TableStructureCheck();
+            _customResolutionStrategy = customResolutionStrategy;
+            _connectionString = connectionString;
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
         }
 
