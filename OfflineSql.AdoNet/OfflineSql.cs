@@ -9,21 +9,22 @@ namespace OfflineSql.AdoNet
 {
     public class OfflineSql : IDisposable
     {
-        private SqlConnection _sqlConnection;
         private ResolutionStrategyType _conflictResolutionStrategyType;
+        private string _connectionString;
         private ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> _conflicts;
         
         public OfflineSql(string connectionString, ResolutionStrategyType conflictResolutionStrategyType)
         {
-            _sqlConnection = new SqlConnection(connectionString);
             TableStructureCheck();
-
+            _connectionString = connectionString;
             _conflictResolutionStrategyType = conflictResolutionStrategyType;
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
         }
 
         public Result SafeInsert(string tableName, Dictionary<string, object> data)
         {
+            var sqlConnection = new SqlConnection(_connectionString);
+
             if (data == null || data.Count == 0)
             {
                 return new Result(ResultType.Failed, "Insert data cannot be empty.", null, Array.Empty<byte>());
@@ -41,10 +42,10 @@ namespace OfflineSql.AdoNet
             try
             {
                 // 1) Try to insert the data into table and read back the generated OfflineSqlRowVersion
-                OpenConnection();
+                OpenConnection(sqlConnection);
                 byte[] insertedRowVersion = Array.Empty<byte>();
 
-                using var command = new SqlCommand(insertSql, _sqlConnection);
+                using var command = new SqlCommand(insertSql, sqlConnection);
                 SqlQueryHelper.AddParameters(command, data.Values.ToList());
 
                 using (SqlDataReader reader = command.ExecuteReader())
@@ -56,7 +57,7 @@ namespace OfflineSql.AdoNet
                     }
                 }
 
-                CloseConnection();
+                CloseConnection(sqlConnection);
 
                 return new Result(ResultType.Success, null, null, insertedRowVersion);
             }
@@ -65,7 +66,7 @@ namespace OfflineSql.AdoNet
                 // 2) If insertion fails due to a conflict, add this query to the conflict bag but turn the query into an update query
                 try
                 {
-                    OpenConnection();
+                    OpenConnection(sqlConnection);
 
                     List<string> keyColumns = GetPrimaryOrUniqueKeyColumns(safeTable);
                     string lookupWhere = SqlQueryHelper.BuildKeyColumnWhere(keyColumns, data);
@@ -74,7 +75,7 @@ namespace OfflineSql.AdoNet
                     Guid rowGuid = Guid.NewGuid();
                     byte[] currentRowVersion = Array.Empty<byte>();
 
-                    using (var selectCmd = new SqlCommand(selectSql, _sqlConnection))
+                    using (var selectCmd = new SqlCommand(selectSql, sqlConnection))
                     using (SqlDataReader reader = selectCmd.ExecuteReader())
                     {
                         if (reader.Read())
@@ -87,7 +88,7 @@ namespace OfflineSql.AdoNet
                         }
                     }
 
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
 
                     string updateQuery = SqlQueryHelper.BuildUpdateQueryWithWhere(
                         safeTable,
@@ -108,19 +109,21 @@ namespace OfflineSql.AdoNet
                 }
                 catch (Exception lookupEx)
                 {
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
                     return new Result(ResultType.Failed, lookupEx.Message, null, Array.Empty<byte>());
                 }
             }
             catch (Exception ex)
             {
-                CloseConnection();
+                CloseConnection(sqlConnection);
                 return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
         }
 
         public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause, byte[] currentRowVersion)
         {
+            var sqlConnection = new SqlConnection(_connectionString);
+
             if (data == null || data.Count == 0)
             {
                 return new Result(ResultType.Failed, "Update data cannot be empty.", null, Array.Empty<byte>());
@@ -131,14 +134,14 @@ namespace OfflineSql.AdoNet
 
             try
             {
-                OpenConnection();
+                OpenConnection(sqlConnection);
 
                 // 1) Run a SELECT query with the whereClause and select OfflineSqlRowGuid, OfflineSqlRowVersion
                 Guid? existingRowGuid = null;
                 byte[]? existingRowVersion = null;
 
                 string selectSql = $"SELECT TOP (1) [OfflineSqlRowGuid], [OfflineSqlRowVersion] FROM {safeTable} WHERE {normalizedWhere};";
-                using (var selectCmd = new SqlCommand(selectSql, _sqlConnection))
+                using (var selectCmd = new SqlCommand(selectSql, sqlConnection))
                 using (SqlDataReader reader = selectCmd.ExecuteReader())
                 {
                     if (reader.Read())
@@ -154,7 +157,7 @@ namespace OfflineSql.AdoNet
                 // 2) If no rows returned, generate a Guid and add an INSERT statement to the conflict bag (conflict with DELETE)
                 if (existingRowGuid is null || existingRowVersion is null)
                 {
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
 
                     Guid conflictKey = SqlQueryHelper.ExtractRowGuidOrNew(data);
                     var insertData = new Dictionary<string, object>(data, StringComparer.OrdinalIgnoreCase);
@@ -175,7 +178,7 @@ namespace OfflineSql.AdoNet
 
                 if (SqlQueryHelper.CompareRowVersion(currentRowVersion, existingRowVersion) < 0)
                 {
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
 
                     string conflictUpdateQuery = SqlQueryHelper.BuildUpdateQueryWithWhere(
                         safeTable,
@@ -213,7 +216,7 @@ namespace OfflineSql.AdoNet
 
                 if (setClauses.Count == 0)
                 {
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
                     return new Result(ResultType.Failed, "No updatable columns provided.", null, Array.Empty<byte>());
                 }
 
@@ -227,7 +230,7 @@ namespace OfflineSql.AdoNet
                 byte[] updatedRowVersion = Array.Empty<byte>();
                 bool updated = false;
 
-                using (var updateCmd = new SqlCommand(updateSql, _sqlConnection))
+                using (var updateCmd = new SqlCommand(updateSql, sqlConnection))
                 {
                     foreach (var (paramName, val) in parameterEntries)
                     {
@@ -248,7 +251,7 @@ namespace OfflineSql.AdoNet
                     }
                 }
 
-                CloseConnection();
+                CloseConnection(sqlConnection);
 
                 // 4) If step 3 fails due to a version mismatch (no row updated), add the UPDATE statement to the conflict bag
                 if (!updated)
@@ -277,7 +280,7 @@ namespace OfflineSql.AdoNet
             }
             catch (Exception ex)
             {
-                CloseConnection();
+                CloseConnection(sqlConnection);
                 return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
         }
@@ -286,10 +289,12 @@ namespace OfflineSql.AdoNet
         {
             string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
             string normalizedWhere = SqlQueryHelper.NormalizeWhereClause(whereClause);
+            
+            var sqlConnection = new SqlConnection(_connectionString);
 
             try
             {
-                OpenConnection();
+                OpenConnection(sqlConnection);
 
                 // 1) Run a SELECT query with the whereClause and select OfflineSqlRowGuid, OfflineSqlRowVersion
                 bool rowExists = false;
@@ -297,7 +302,7 @@ namespace OfflineSql.AdoNet
                 byte[]? dbRowVersion = null;
 
                 string selectSql = $"SELECT TOP (1) [OfflineSqlRowGuid], [OfflineSqlRowVersion] FROM {safeTable} WHERE {normalizedWhere};";
-                using (var selectCmd = new SqlCommand(selectSql, _sqlConnection))
+                using (var selectCmd = new SqlCommand(selectSql, sqlConnection))
                 using (SqlDataReader reader = selectCmd.ExecuteReader())
                 {
                     if (reader.Read())
@@ -313,14 +318,14 @@ namespace OfflineSql.AdoNet
                 // 2) If no rows returned, return success indicating it was already done
                 if (!rowExists)
                 {
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
                     return new Result(ResultType.Success, "Already deleted or row does not exist.", null, Array.Empty<byte>());
                 }
 
                 // 3) If currentRowVersion is smaller than the rowVersion in DB then add this as a conflict
                 if (dbRowVersion is not null && SqlQueryHelper.CompareRowVersion(currentRowVersion, dbRowVersion) < 0)
                 {
-                    CloseConnection();
+                    CloseConnection(sqlConnection);
 
                     Guid conflictKey = existingRowGuid ?? Guid.NewGuid();
                     string deleteQuery = $"DELETE FROM {safeTable} WHERE {normalizedWhere};";
@@ -340,53 +345,59 @@ namespace OfflineSql.AdoNet
 
                 // 4) Delete matching rows and return success
                 string deleteSql = $"DELETE FROM {safeTable} WHERE {normalizedWhere};";
-                using (var deleteCmd = new SqlCommand(deleteSql, _sqlConnection))
+                using (var deleteCmd = new SqlCommand(deleteSql, sqlConnection))
                 {
                     deleteCmd.ExecuteNonQuery();
                 }
 
-                CloseConnection();
+                CloseConnection(sqlConnection);
                 return new Result();
             }
             catch (Exception ex)
             {
-                CloseConnection();
+                CloseConnection(sqlConnection);
                 return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
         }
         public void ExecuteUnsafeNonQuery(string query)
         {
-            OpenConnection();
-            using (SqlCommand command = new SqlCommand(query, _sqlConnection))
+            var sqlConnection = new SqlConnection(_connectionString);
+
+            OpenConnection(sqlConnection);
+            using (SqlCommand command = new SqlCommand(query, sqlConnection))
             {
                 command.ExecuteNonQuery();
             }
-            CloseConnection();
+            CloseConnection(sqlConnection);
         }
 
         public void ExecuteUnsafeQuery(string query, Action<DbDataReader> handleResult)
         {
-            OpenConnection();
-            using (SqlCommand command = new SqlCommand(query, _sqlConnection))
+            var sqlConnection = new SqlConnection(_connectionString);
+
+            OpenConnection(sqlConnection);
+            using (SqlCommand command = new SqlCommand(query, sqlConnection))
             {
                 using (DbDataReader reader = command.ExecuteReader())
                 {
                     handleResult(reader);
                 }
             }
-            CloseConnection();
+            CloseConnection(sqlConnection);
         }
 
         public void ExecuteUnsafeTransaction(List<string> queries)
         {
-            OpenConnection();
-            using (SqlTransaction transaction = _sqlConnection.BeginTransaction())
+            var sqlConnection = new SqlConnection(_connectionString);
+
+            OpenConnection(sqlConnection);
+            using (SqlTransaction transaction = sqlConnection.BeginTransaction())
             {
                 try
                 {
                     foreach (var query in queries)
                     {
-                        using (SqlCommand command = new SqlCommand(query, _sqlConnection, transaction))
+                        using (SqlCommand command = new SqlCommand(query, sqlConnection, transaction))
                         {
                             command.ExecuteNonQuery();
                         }
@@ -399,33 +410,33 @@ namespace OfflineSql.AdoNet
                     throw;
                 }
             }
-            CloseConnection();
+            CloseConnection(sqlConnection);
         }
 
         public void Dispose()
         {
-            _sqlConnection.Dispose();
+            _conflicts.Clear();
             GC.SuppressFinalize(this);
         }
 
         ~OfflineSql() 
         {
-            _sqlConnection.Dispose();
+            _conflicts.Clear();
         }
 
-        private void OpenConnection()
+        private void OpenConnection(SqlConnection sqlConnection)
         {
-            if (_sqlConnection.State != System.Data.ConnectionState.Open)
+            if (sqlConnection.State != System.Data.ConnectionState.Open)
             {
-                _sqlConnection.Open();
+                sqlConnection.Open();
             }
         }
 
-        private void CloseConnection()
+        private void CloseConnection(SqlConnection sqlConnection)
         {
-            if (_sqlConnection.State != System.Data.ConnectionState.Closed)
+            if (sqlConnection.State != System.Data.ConnectionState.Closed)
             {
-                _sqlConnection.Close();
+                sqlConnection.Close();
             }
         }
 
@@ -468,6 +479,8 @@ namespace OfflineSql.AdoNet
 
         private List<string> GetPrimaryOrUniqueKeyColumns(string safeTable)
         {
+            var sqlConnection = new SqlConnection(_connectionString);
+
             // Unbracket object name for OBJECT_ID lookup while preserving schema if provided
             string unbracketed = safeTable.Trim('[', ']');
             string[] parts = unbracketed.Split("].[", StringSplitOptions.RemoveEmptyEntries);
@@ -501,7 +514,7 @@ namespace OfflineSql.AdoNet
                 ORDER BY ic.key_ordinal;";
 
             var keyCols = new List<string>();
-            using var cmd = new SqlCommand(sql, _sqlConnection);
+            using var cmd = new SqlCommand(sql, sqlConnection);
             cmd.Parameters.AddWithValue("@objName", objectTarget);
 
             using SqlDataReader reader = cmd.ExecuteReader();
