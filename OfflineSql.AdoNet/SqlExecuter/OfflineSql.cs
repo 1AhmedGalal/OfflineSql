@@ -14,7 +14,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
         private string _connectionString;
         private ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> _conflicts;
         private ResolutionStrategyType _resolutionStrategyType;
-        private CustomResolutionStrategy? _customResolutionStrategy;
+        private IResolutionStrategy _resolutionStrategy;
 
         public ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> Conflicts { get => _conflicts; }
         
@@ -22,24 +22,32 @@ namespace OfflineSql.AdoNet.SqlExecuter
         {
             TableStructureCheck();
             _resolutionStrategyType = ResolutionStrategyType.LWW;
+            _resolutionStrategy = new LWWResolutionStrategy();
             _connectionString = connectionString;
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
-            _customResolutionStrategy = null;
         }
 
-        public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType)
+        public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType, CustomResolutionStrategy customResolutionStrategy = null!)
         {
             TableStructureCheck();
             _resolutionStrategyType = resolutionStrategyType;
+
+            if (resolutionStrategyType == ResolutionStrategyType.LWW)
+                _resolutionStrategy = new LWWResolutionStrategy();
+            else if (resolutionStrategyType == ResolutionStrategyType.UserPrompting)
+                _resolutionStrategy = new UserPromptingResolutionStrategy();
+            else
+                _resolutionStrategy = customResolutionStrategy;
+
+            _resolutionStrategy = new LWWResolutionStrategy();
             _connectionString = connectionString;
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
-            _customResolutionStrategy = null;
         }
 
         public OfflineSql(string connectionString, CustomResolutionStrategy customResolutionStrategy)
         {
             TableStructureCheck();
-            _customResolutionStrategy = customResolutionStrategy;
+            _resolutionStrategy = customResolutionStrategy;
             _connectionString = connectionString;
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
         }
