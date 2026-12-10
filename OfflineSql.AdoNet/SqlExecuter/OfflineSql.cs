@@ -9,16 +9,48 @@ using System.Data.Common;
 
 namespace OfflineSql.AdoNet.SqlExecuter
 {
+    /// <summary>
+    /// Executes SQL Server operations with optimistic concurrency tracking via <c>OfflineSqlRowVersion</c>
+    /// and <c>OfflineSqlRowGuid</c>, recording synchronization conflicts for later resolution.
+    /// </summary>
     public sealed class OfflineSql : IDisposable
     {
+        /// <summary>
+        /// The SQL Server connection string used to open database connections.
+        /// </summary>
         private string _connectionString;
+
+        /// <summary>
+        /// Maps entity <see cref="Guid"/> identifiers to concurrent bags of detected <see cref="Conflict"/> entries.
+        /// </summary>
         private ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> _conflicts;
+
+        /// <summary>
+        /// The active strategy used to resolve recorded conflicts in <see cref="ResolveConflicts"/>.
+        /// </summary>
         private IResolutionStrategy _resolutionStrategy;
+
+        /// <summary>
+        /// Indicates whether safe write commands (<see cref="SafeInsert"/>, <see cref="SafeUpdate"/>, <see cref="SafeDelete"/>)
+        /// are currently permitted to execute.
+        /// </summary>
         private bool _canExecuteSafeCommand;
 
+        /// <summary>
+        /// Gets a value indicating whether any unresolved synchronization conflicts are currently recorded.
+        /// </summary>
         public bool ConflictsExist => _conflicts.Count > 0;
+
+        /// <summary>
+        /// Gets the dictionary of recorded synchronization conflicts keyed by entity <see cref="Guid"/>.
+        /// </summary>
         public ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> Conflicts { get => _conflicts; }
-        
+
+        /// <summary>
+        /// Initializes a new instance of <see cref="OfflineSql"/> using the default Last-Writer-Wins (LWW) conflict resolution strategy
+        /// after validating the database schema.
+        /// </summary>
+        /// <param name="connectionString">The SQL Server connection string for the target database.</param>
         public OfflineSql(string connectionString)
         {
             _connectionString = connectionString;
@@ -28,6 +60,15 @@ namespace OfflineSql.AdoNet.SqlExecuter
             _canExecuteSafeCommand = true;
         }
 
+        /// <summary>
+        /// Initializes a new instance of <see cref="OfflineSql"/> with the specified conflict resolution strategy type
+        /// and optional custom callback after validating the database schema.
+        /// </summary>
+        /// <param name="connectionString">The SQL Server connection string for the target database.</param>
+        /// <param name="resolutionStrategyType">The conflict resolution strategy type to configure.</param>
+        /// <param name="resolveFunc">
+        /// Optional callback delegate used when configuring a custom conflict resolution strategy.
+        /// </param>
         public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType, Func<ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>, Result> resolveFunc = null!)
         {
             _connectionString = connectionString;
@@ -39,11 +80,19 @@ namespace OfflineSql.AdoNet.SqlExecuter
             else
                 _resolutionStrategy = new CustomResolutionStrategy(resolveFunc);
 
-            _resolutionStrategy = new LWWResolutionStrategy();
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>();
             _canExecuteSafeCommand = true;
         }
 
+        /// <summary>
+        /// Initializes a new instance of <see cref="OfflineSql"/> using a custom conflict resolution delegate
+        /// after validating the database schema.
+        /// </summary>
+        /// <param name="connectionString">The SQL Server connection string for the target database.</param>
+        /// <param name="resolveFunc">
+        /// A delegate invoked during conflict resolution that receives recorded conflicts and returns a <see cref="Result"/>.
+        /// </param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="resolveFunc"/> is <see langword="null"/>.</exception>
         public OfflineSql(string connectionString, Func<ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>, Result> resolveFunc)
         {
             _connectionString = connectionString;
@@ -53,6 +102,16 @@ namespace OfflineSql.AdoNet.SqlExecuter
             _canExecuteSafeCommand = true;
         }
 
+        /// <summary>
+        /// Inserts a row into the specified table and returns the newly generated <c>OfflineSqlRowVersion</c>,
+        /// or records a <see cref="ConflictType.InsertDuplicateKey"/> conflict if a unique or primary key violation occurs.
+        /// </summary>
+        /// <param name="tableName">The name of the target table.</param>
+        /// <param name="data">A dictionary mapping column names to values to insert.</param>
+        /// <returns>
+        /// A <see cref="Result"/> containing the inserted row version on success, the recorded <see cref="Conflict"/>
+        /// on duplicate key conflict, or error details on failure.
+        /// </returns>
         public Result SafeInsert(string tableName, Dictionary<string, object> data)
         {
             while (!_canExecuteSafeCommand) ;
@@ -154,6 +213,18 @@ namespace OfflineSql.AdoNet.SqlExecuter
             }
         }
 
+        /// <summary>
+        /// Updates matching rows in the specified table when <paramref name="currentRowVersion"/> matches the database row version,
+        /// recording a <see cref="ConflictType.UpdateRowNotFound"/> or <see cref="ConflictType.UpdateRowVersionMismatch"/> conflict if needed.
+        /// </summary>
+        /// <param name="tableName">The name of the target table.</param>
+        /// <param name="data">A dictionary mapping column names to updated values.</param>
+        /// <param name="whereClause">The SQL <c>WHERE</c> predicate identifying the target row.</param>
+        /// <param name="currentRowVersion">The expected <c>OfflineSqlRowVersion</c> byte array held by the caller.</param>
+        /// <returns>
+        /// A <see cref="Result"/> containing the new row version on success, a <see cref="Conflict"/> when the target row is missing
+        /// or out of date, or failure details on error.
+        /// </returns>
         public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause, byte[] currentRowVersion)
         {
             while (!_canExecuteSafeCommand) ;
@@ -321,6 +392,17 @@ namespace OfflineSql.AdoNet.SqlExecuter
             }
         }
 
+        /// <summary>
+        /// Deletes matching rows from the specified table if the database row version is not newer than <paramref name="currentRowVersion"/>,
+        /// recording a conflict if the row was concurrently modified.
+        /// </summary>
+        /// <param name="tableName">The name of the target table.</param>
+        /// <param name="whereClause">The SQL <c>WHERE</c> predicate identifying the target row.</param>
+        /// <param name="currentRowVersion">The expected <c>OfflineSqlRowVersion</c> byte array held by the caller.</param>
+        /// <returns>
+        /// A <see cref="Result"/> indicating success (including when the row is already absent), a <see cref="Conflict"/>
+        /// when a newer row version exists in the database, or failure details on error.
+        /// </returns>
         public Result SafeDelete(string tableName, string whereClause, byte[] currentRowVersion)
         {
             while (!_canExecuteSafeCommand) ;
@@ -398,9 +480,15 @@ namespace OfflineSql.AdoNet.SqlExecuter
             }
         }
 
+        /// <summary>
+        /// Executes the configured <see cref="IResolutionStrategy"/> to resolve accumulated synchronization conflicts.
+        /// </summary>
+        /// <returns>
+        /// A <see cref="Result"/> describing the conflict resolution outcome, or a failure result if resolution is already in progress.
+        /// </returns>
         public Result ResolveConflicts()
         {
-            if(!_canExecuteSafeCommand)
+            if (!_canExecuteSafeCommand)
             {
                 return new Result(ResultType.Failed, "Cannot resolve conflicts while another procedure call is resolving conflicts", null, null!);
             }
@@ -408,6 +496,10 @@ namespace OfflineSql.AdoNet.SqlExecuter
             return _resolutionStrategy.Resolve(ref _conflicts, ref _canExecuteSafeCommand, _connectionString);
         }
 
+        /// <summary>
+        /// Executes a raw SQL non-query statement directly without optimistic concurrency checks or conflict tracking.
+        /// </summary>
+        /// <param name="query">The SQL statement to execute.</param>
         public void ExecuteUnsafeNonQuery(string query)
         {
             var sqlConnection = new SqlConnection(_connectionString);
@@ -420,6 +512,11 @@ namespace OfflineSql.AdoNet.SqlExecuter
             CloseConnection(sqlConnection);
         }
 
+        /// <summary>
+        /// Executes a raw SQL query directly and passes the resulting <see cref="DbDataReader"/> to <paramref name="handleResult"/>.
+        /// </summary>
+        /// <param name="query">The SQL query to execute.</param>
+        /// <param name="handleResult">Callback invoked with the open <see cref="DbDataReader"/> to read query results.</param>
         public void ExecuteUnsafeQuery(string query, Action<DbDataReader> handleResult)
         {
             var sqlConnection = new SqlConnection(_connectionString);
@@ -435,6 +532,10 @@ namespace OfflineSql.AdoNet.SqlExecuter
             CloseConnection(sqlConnection);
         }
 
+        /// <summary>
+        /// Executes a sequence of raw SQL statements within a single transaction, rolling back on error.
+        /// </summary>
+        /// <param name="queries">The ordered list of SQL statements to run inside the transaction.</param>
         public void ExecuteUnsafeTransaction(List<string> queries)
         {
             var sqlConnection = new SqlConnection(_connectionString);
@@ -462,17 +563,27 @@ namespace OfflineSql.AdoNet.SqlExecuter
             CloseConnection(sqlConnection);
         }
 
+        /// <summary>
+        /// Clears recorded conflicts and suppresses finalization for this instance.
+        /// </summary>
         public void Dispose()
         {
             _conflicts.Clear();
             GC.SuppressFinalize(this);
         }
 
+        /// <summary>
+        /// Finalizer that clears recorded conflicts when garbage-collected without explicit disposal.
+        /// </summary>
         ~OfflineSql()
         {
             _conflicts.Clear();
         }
 
+        /// <summary>
+        /// Opens <paramref name="sqlConnection"/> if it is not already in <see cref="ConnectionState.Open"/>.
+        /// </summary>
+        /// <param name="sqlConnection">The <see cref="SqlConnection"/> to open.</param>
         private void OpenConnection(SqlConnection sqlConnection)
         {
             if (sqlConnection.State != ConnectionState.Open)
@@ -481,6 +592,10 @@ namespace OfflineSql.AdoNet.SqlExecuter
             }
         }
 
+        /// <summary>
+        /// Closes <paramref name="sqlConnection"/> if it is not already in <see cref="ConnectionState.Closed"/>.
+        /// </summary>
+        /// <param name="sqlConnection">The <see cref="SqlConnection"/> to close.</param>
         private void CloseConnection(SqlConnection sqlConnection)
         {
             if (sqlConnection.State != ConnectionState.Closed)
@@ -489,12 +604,21 @@ namespace OfflineSql.AdoNet.SqlExecuter
             }
         }
 
+        /// <summary>
+        /// Appends a <see cref="Conflict"/> to the bag associated with <paramref name="rowGuid"/>.
+        /// </summary>
+        /// <param name="rowGuid">The entity identifier used as the conflict dictionary key.</param>
+        /// <param name="conflict">The conflict instance to record.</param>
         private void AddConflict(Guid rowGuid, Conflict conflict)
         {
             var queue = _conflicts.GetOrAdd(rowGuid, _ => new ConcurrentBag<Conflict>());
             queue.Add(conflict);
         }
 
+        /// <summary>
+        /// Verifies that every user table in the database contains both <c>OfflineSqlRowVersion</c> (<c>timestamp</c>)
+        /// and <c>OfflineSqlRowGuid</c> (<c>uniqueidentifier</c>) columns.
+        /// </summary>
         private void TableStructureCheck()
         {
             string query = @"DECLARE  @neededCols INT, @tableCount INT, @validTableStructure bit;
@@ -526,6 +650,11 @@ namespace OfflineSql.AdoNet.SqlExecuter
 
         }
 
+        /// <summary>
+        /// Retrieves the ordered column names of the primary key or highest-priority active unique index for <paramref name="safeTable"/>.
+        /// </summary>
+        /// <param name="safeTable">The sanitized table identifier (optionally schema-qualified).</param>
+        /// <returns>A list of key column names in ordinal order.</returns>
         private List<string> GetPrimaryOrUniqueKeyColumns(string safeTable)
         {
             var sqlConnection = new SqlConnection(_connectionString);
@@ -562,6 +691,8 @@ namespace OfflineSql.AdoNet.SqlExecuter
                   AND ic.is_included_column = 0
                 ORDER BY ic.key_ordinal;";
 
+            OpenConnection(sqlConnection);
+
             var keyCols = new List<string>();
             using var cmd = new SqlCommand(sql, sqlConnection);
             cmd.Parameters.AddWithValue("@objName", objectTarget);
@@ -573,6 +704,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
                     keyCols.Add(reader.GetString(0));
             }
 
+            CloseConnection(sqlConnection);
             return keyCols;
         }
 
