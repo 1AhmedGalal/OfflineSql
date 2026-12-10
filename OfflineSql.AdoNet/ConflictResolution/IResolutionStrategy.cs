@@ -5,6 +5,6 @@ namespace OfflineSql.AdoNet.ConflictResolution
 {
     internal interface IResolutionStrategy
     {
-        public void Resolve(ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> conflicts);
+        public Result Resolve(ref ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> conflicts, ref bool canExecuteSafeCommand, string connectionString);
     }
 }

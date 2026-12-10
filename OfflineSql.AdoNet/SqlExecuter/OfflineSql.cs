@@ -12,25 +12,27 @@ namespace OfflineSql.AdoNet.SqlExecuter
     public sealed class OfflineSql : IDisposable
     {
         private string _connectionString;
-        private ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> _conflicts;
-        private ResolutionStrategyType _resolutionStrategyType;
+        private ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> _conflicts;
         private IResolutionStrategy _resolutionStrategy;
+        private bool _canExecuteSafeCommand;
 
-        public ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> Conflicts { get => _conflicts; }
+        public bool ConflictsExist => _conflicts.Count > 0;
+        public ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> Conflicts { get => _conflicts; }
         
         public OfflineSql(string connectionString)
         {
-            TableStructureCheck();
-            _resolutionStrategyType = ResolutionStrategyType.LWW;
-            _resolutionStrategy = new LWWResolutionStrategy();
             _connectionString = connectionString;
-            _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
+            TableStructureCheck();
+            _resolutionStrategy = new LWWResolutionStrategy();
+            _conflicts = new ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>();
+            _canExecuteSafeCommand = true;
         }
 
         public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType, CustomResolutionStrategy customResolutionStrategy = null!)
         {
+            _connectionString = connectionString;
+
             TableStructureCheck();
-            _resolutionStrategyType = resolutionStrategyType;
 
             if (resolutionStrategyType == ResolutionStrategyType.LWW)
                 _resolutionStrategy = new LWWResolutionStrategy();
@@ -40,20 +42,23 @@ namespace OfflineSql.AdoNet.SqlExecuter
                 _resolutionStrategy = customResolutionStrategy;
 
             _resolutionStrategy = new LWWResolutionStrategy();
-            _connectionString = connectionString;
-            _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
+            _conflicts = new ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>();
+            _canExecuteSafeCommand = true;
         }
 
         public OfflineSql(string connectionString, CustomResolutionStrategy customResolutionStrategy)
         {
+            _connectionString = connectionString;
             TableStructureCheck();
             _resolutionStrategy = customResolutionStrategy;
-            _connectionString = connectionString;
-            _conflicts = new ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>>();
+            _conflicts = new ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>();
+            _canExecuteSafeCommand = true;
         }
 
         public Result SafeInsert(string tableName, Dictionary<string, object> data)
         {
+            while (!_canExecuteSafeCommand) ;
+
             var sqlConnection = new SqlConnection(_connectionString);
 
             if (data == null || data.Count == 0)
@@ -134,7 +139,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
                         ConflictType = ConflictType.InsertDuplicateKey
                     };
 
-                    EnqueueConflict(rowGuid, conflict);
+                    AddConflict(rowGuid, conflict);
 
                     return new Result(ResultType.Conflict, ex.Message, conflict, SqlQueryHelper.DeepCopyRowVersion(currentRowVersion));
                 }
@@ -153,6 +158,8 @@ namespace OfflineSql.AdoNet.SqlExecuter
 
         public Result SafeUpdate(string tableName, Dictionary<string, object> data, string whereClause, byte[] currentRowVersion)
         {
+            while (!_canExecuteSafeCommand) ;
+
             var sqlConnection = new SqlConnection(_connectionString);
 
             if (data == null || data.Count == 0)
@@ -202,7 +209,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
                         ConflictType = ConflictType.UpdateRowNotFound
                     };
 
-                    EnqueueConflict(conflictKey, conflict);
+                    AddConflict(conflictKey, conflict);
 
                     return new Result(ResultType.Conflict, "Target row not found for update; recorded as insert conflict.", conflict, Array.Empty<byte>());
                 }
@@ -224,7 +231,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
                         ConflictType = ConflictType.UpdateRowVersionMismatch
                     };
 
-                    EnqueueConflict(existingRowGuid.Value, conflict);
+                    AddConflict(existingRowGuid.Value, conflict);
 
                     return new Result(ResultType.Conflict, "Row version in database is newer than currentRowVersion.", conflict, SqlQueryHelper.DeepCopyRowVersion(existingRowVersion));
                 }
@@ -302,7 +309,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
                         ConflictType = ConflictType.UpdateRowVersionMismatch
                     };
 
-                    EnqueueConflict(conflictKey, conflict);
+                    AddConflict(conflictKey, conflict);
 
                     return new Result(ResultType.Conflict, "Row version mismatch during update.", conflict, SqlQueryHelper.DeepCopyRowVersion(existingRowVersion));
                 }
@@ -318,6 +325,8 @@ namespace OfflineSql.AdoNet.SqlExecuter
 
         public Result SafeDelete(string tableName, string whereClause, byte[] currentRowVersion)
         {
+            while (!_canExecuteSafeCommand) ;
+
             string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
             string normalizedWhere = SqlQueryHelper.NormalizeWhereClause(whereClause);
 
@@ -369,7 +378,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
                         ConflictType = ConflictType.UpdateRowVersionMismatch
                     };
 
-                    EnqueueConflict(conflictKey, conflict);
+                    AddConflict(conflictKey, conflict);
 
                     return new Result(ResultType.Conflict, "Row version in database is newer than currentRowVersion.", conflict, Array.Empty<byte>());
                 }
@@ -389,6 +398,16 @@ namespace OfflineSql.AdoNet.SqlExecuter
                 CloseConnection(sqlConnection);
                 return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
+        }
+
+        public Result ResolveConflicts()
+        {
+            if(!_canExecuteSafeCommand)
+            {
+                return new Result(ResultType.Failed, "Cannot resolve conflicts while another procedure call is resolving conflicts", null, null);
+            }
+
+            return _resolutionStrategy.Resolve(ref _conflicts, ref _canExecuteSafeCommand, _connectionString);
         }
 
         public void ExecuteUnsafeNonQuery(string query)
@@ -472,10 +491,10 @@ namespace OfflineSql.AdoNet.SqlExecuter
             }
         }
 
-        private void EnqueueConflict(Guid rowGuid, Conflict conflict)
+        private void AddConflict(Guid rowGuid, Conflict conflict)
         {
-            var queue = _conflicts.GetOrAdd(rowGuid, _ => new ConcurrentQueue<Conflict>());
-            queue.Enqueue(conflict);
+            var queue = _conflicts.GetOrAdd(rowGuid, _ => new ConcurrentBag<Conflict>());
+            queue.Add(conflict);
         }
 
         private void TableStructureCheck()

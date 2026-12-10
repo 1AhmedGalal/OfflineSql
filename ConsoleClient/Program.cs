@@ -19,13 +19,18 @@ OfflineSql.AdoNet.SqlExecuter.OfflineSql offlineSql = new OfflineSql.AdoNet.SqlE
 Dictionary<string, object> keyValues;
 keyValues = new Dictionary<string, object>
 {
-    { "id", 66 },
-    { "name", "test66" }
+    { "id", 105 },
+    { "name", "105" }
 };
 var res = offlineSql.SafeInsert("User", keyValues);
 
-keyValues["name"] = "test66_updated";
- res = offlineSql.SafeUpdate("User", keyValues, "id = 66", res.CurrentRowVersion);
+keyValues["name"] = "105_updated";
+ res = offlineSql.SafeUpdate("User", keyValues, "id = 105", res.CurrentRowVersion);
+
+if(offlineSql.ConflictsExist)
+{
+    offlineSql.ResolveConflicts();
+}
 
 //offlineSql.SafeInsert("User", keyValues);
 

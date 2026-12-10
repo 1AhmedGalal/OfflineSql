@@ -11,11 +11,13 @@ namespace OfflineSql.AdoNet.ConflictResolution
     public abstract class CustomResolutionStrategy : IResolutionStrategy
     {
 
-        public abstract void ResolveSteps();
+        public abstract void ResolveSteps(ref ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> conflicts);
 
-        public void Resolve(ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> conflicts)
+        public Result Resolve(ref ConcurrentDictionary<Guid, ConcurrentBag<Conflict>> conflicts, ref bool canExecuteSafeCommand, string connectionString)
         {
-            ResolveSteps();
+            ResolveSteps(ref conflicts);
+
+            return new Result();
         }
     }
 }
