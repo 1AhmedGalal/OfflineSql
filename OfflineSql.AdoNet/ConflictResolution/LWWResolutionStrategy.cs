@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient; // or System.Data.SqlClient depending on your project
+﻿using Microsoft.Data.SqlClient; 
 using OfflineSql.AdoNet.Entities;
 using OfflineSql.AdoNet.SqlResult;
 using System;

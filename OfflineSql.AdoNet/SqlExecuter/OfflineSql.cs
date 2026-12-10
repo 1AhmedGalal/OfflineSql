@@ -28,7 +28,7 @@ namespace OfflineSql.AdoNet.SqlExecuter
             _canExecuteSafeCommand = true;
         }
 
-        public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType, CustomResolutionStrategy customResolutionStrategy = null!)
+        public OfflineSql(string connectionString, ResolutionStrategyType resolutionStrategyType, Func<ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>, Result> resolveFunc = null!)
         {
             _connectionString = connectionString;
 
@@ -37,18 +37,18 @@ namespace OfflineSql.AdoNet.SqlExecuter
             if (resolutionStrategyType == ResolutionStrategyType.LWW)
                 _resolutionStrategy = new LWWResolutionStrategy();
             else
-                _resolutionStrategy = customResolutionStrategy;
+                _resolutionStrategy = new CustomResolutionStrategy(resolveFunc);
 
             _resolutionStrategy = new LWWResolutionStrategy();
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>();
             _canExecuteSafeCommand = true;
         }
 
-        public OfflineSql(string connectionString, CustomResolutionStrategy customResolutionStrategy)
+        public OfflineSql(string connectionString, Func<ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>, Result> resolveFunc)
         {
             _connectionString = connectionString;
             TableStructureCheck();
-            _resolutionStrategy = customResolutionStrategy;
+            _resolutionStrategy = new CustomResolutionStrategy(resolveFunc);
             _conflicts = new ConcurrentDictionary<Guid, ConcurrentBag<Conflict>>();
             _canExecuteSafeCommand = true;
         }
