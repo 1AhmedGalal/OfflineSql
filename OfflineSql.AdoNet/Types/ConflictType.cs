@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace OfflineSql.AdoNet.ConflictResolution
+namespace OfflineSql.AdoNet.Types
 {
     public enum ConflictType
     {

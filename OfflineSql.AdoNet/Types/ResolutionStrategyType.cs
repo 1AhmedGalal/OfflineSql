@@ -1,4 +1,4 @@
-﻿namespace OfflineSql.AdoNet.ConflictResolution
+﻿namespace OfflineSql.AdoNet.Types
 {
     public enum ResolutionStrategyType
     {

@@ -11,11 +11,10 @@ values (1, 'ahmed'), (2, 'galal'), (3, 'hamed')
 select * from [user]
  */
 
-
-using OfflineSql.AdoNet;
+using OfflineSql.AdoNet.Types;
 
 string connectionString = "Server=DESKTOP-40BVR0R\\SQLEXPRESS;Database=OfflineSqlDb;Integrated Security=True;TrustServerCertificate=True;";
-OfflineSql.AdoNet.OfflineSql offlineSql = new OfflineSql.AdoNet.OfflineSql(connectionString, OfflineSql.AdoNet.ConflictResolution.ResolutionStrategyType.LWW);
+OfflineSql.AdoNet.SqlExecuter.OfflineSql offlineSql = new OfflineSql.AdoNet.SqlExecuter.OfflineSql(connectionString, ResolutionStrategyType.LWW);
 
 Dictionary<string, object> keyValues;
 keyValues = new Dictionary<string, object>

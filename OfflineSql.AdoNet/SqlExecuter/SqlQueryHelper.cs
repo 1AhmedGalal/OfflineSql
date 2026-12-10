@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace OfflineSql.AdoNet
+namespace OfflineSql.AdoNet.SqlExecuter
 {
     static internal class SqlQueryHelper
     {
@@ -148,7 +148,7 @@ namespace OfflineSql.AdoNet
         internal static int CompareRowVersion(byte[]? left, byte[]? right)
         {
             if (left is null || left.Length == 0)
-                return (right is null || right.Length == 0) ? 0 : -1;
+                return right is null || right.Length == 0 ? 0 : -1;
             if (right is null || right.Length == 0)
                 return 1;
 

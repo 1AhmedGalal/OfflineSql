@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using OfflineSql.AdoNet.Types;
 
-namespace OfflineSql.AdoNet.ConflictResolution
+namespace OfflineSql.AdoNet.Entities
 {
     public record Conflict
     {

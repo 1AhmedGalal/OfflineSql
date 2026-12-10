@@ -1,6 +1,6 @@
-﻿using OfflineSql.AdoNet.ConflictResolution;
+﻿using OfflineSql.AdoNet.SqlResult;
 
-namespace OfflineSql.AdoNet.SqlResult
+namespace OfflineSql.AdoNet.Entities
 {
     public class Result
     {

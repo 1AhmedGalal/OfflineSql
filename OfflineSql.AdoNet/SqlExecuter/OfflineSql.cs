@@ -1,18 +1,19 @@
 ﻿using Microsoft.Data.SqlClient;
-using OfflineSql.AdoNet.ConflictResolution;
+using OfflineSql.AdoNet.Entities;
 using OfflineSql.AdoNet.SqlResult;
+using OfflineSql.AdoNet.Types;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 
-namespace OfflineSql.AdoNet
+namespace OfflineSql.AdoNet.SqlExecuter
 {
     public class OfflineSql : IDisposable
     {
         private ResolutionStrategyType _conflictResolutionStrategyType;
         private string _connectionString;
         private ConcurrentDictionary<Guid, ConcurrentQueue<Conflict>> _conflicts;
-        
+
         public OfflineSql(string connectionString, ResolutionStrategyType conflictResolutionStrategyType)
         {
             TableStructureCheck();
@@ -289,7 +290,7 @@ namespace OfflineSql.AdoNet
         {
             string safeTable = SqlQueryHelper.SanitizeIdentifier(tableName);
             string normalizedWhere = SqlQueryHelper.NormalizeWhereClause(whereClause);
-            
+
             var sqlConnection = new SqlConnection(_connectionString);
 
             try
@@ -359,6 +360,7 @@ namespace OfflineSql.AdoNet
                 return new Result(ResultType.Failed, ex.Message, null, Array.Empty<byte>());
             }
         }
+
         public void ExecuteUnsafeNonQuery(string query)
         {
             var sqlConnection = new SqlConnection(_connectionString);
@@ -419,14 +421,14 @@ namespace OfflineSql.AdoNet
             GC.SuppressFinalize(this);
         }
 
-        ~OfflineSql() 
+        ~OfflineSql()
         {
             _conflicts.Clear();
         }
 
         private void OpenConnection(SqlConnection sqlConnection)
         {
-            if (sqlConnection.State != System.Data.ConnectionState.Open)
+            if (sqlConnection.State != ConnectionState.Open)
             {
                 sqlConnection.Open();
             }
@@ -434,7 +436,7 @@ namespace OfflineSql.AdoNet
 
         private void CloseConnection(SqlConnection sqlConnection)
         {
-            if (sqlConnection.State != System.Data.ConnectionState.Closed)
+            if (sqlConnection.State != ConnectionState.Closed)
             {
                 sqlConnection.Close();
             }
