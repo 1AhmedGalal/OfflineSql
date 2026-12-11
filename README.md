@@ -164,3 +164,9 @@ operations, OfflineSql exposes the following methods:
 > tracking and conflict detection mechanisms. Changes made through these
 > methods may not be tracked or synchronized correctly. Use them
 > carefully.
+
+------------------------------------------------------------------------
+
+## Download NuGet package
+
+[Download Version 0.1.0](https://www.nuget.org/packages/OfflineSql.AdoNet/0.1.0)
