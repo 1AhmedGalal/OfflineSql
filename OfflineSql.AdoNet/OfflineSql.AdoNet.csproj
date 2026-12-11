@@ -1,14 +1,36 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFramework>net7.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-	<GenerateDocumentationFile>True</GenerateDocumentationFile>
-  </PropertyGroup>
+	<PropertyGroup>
+		<TargetFramework>net7.0</TargetFramework>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
 
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.3" />
-  </ItemGroup>
+		<PackageId>OfflineSql.AdoNet</PackageId>
+		<Version>0.1.0</Version>
+		<Authors>Ahmed1Galal</Authors>
+		<Description>
+			An ADO.NET library that enables SQL Server clients to operate offline
+			and synchronize changes once connectivity is restored, with automatic
+			conflict detection and resolution.
+		</Description>
+
+		<PackageTags>ADO.NET;SQL Server;Offline;Synchronization;Conflict Resolution</PackageTags>
+
+		<RepositoryUrl>https://github.com/1AhmedGalal/OfflineSql</RepositoryUrl>
+		<PackageProjectUrl>https://github.com/1AhmedGalal/OfflineSql</PackageProjectUrl>
+
+		<PackageLicenseExpression>MIT</PackageLicenseExpression>
+
+		<PackageReadmeFile>OfflineSqlREADME.md</PackageReadmeFile>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.3" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<None Include="OfflineSqlREADME.md" Pack="true" PackagePath="\" />
+	</ItemGroup>
 
 </Project>
